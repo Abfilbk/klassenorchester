@@ -206,7 +206,7 @@ function play(id, i){
   var p = POOL[id + i]; if (!p) return null;
   /* schnell: Web Audio, wenn es laeuft */
   if (p.buf && AC && AC.state === 'running'){
-    var src = AC.createBufferSource(), g = AC.createGain(); src.buffer = p.buf; src.connect(g); g.connect(MASTER); src.start(0);
+    var src = AC.createBufferSource(), g = AC.createGain(), t0 = AC.currentTime; src.buffer = p.buf; src.connect(g); g.connect(MASTER); g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(1, t0 + .012); src.start(t0);
     return {pause: function(){ var t = AC.currentTime; g.gain.setValueAtTime(g.gain.value, t); g.gain.linearRampToValueAtTime(0, t + .08); try { src.stop(t + .1); } catch (e){} }};
   }
   if (AC && AC.state !== 'running') ac();
@@ -254,9 +254,16 @@ function open(id){
   I.keys.forEach(function(k, ki){
     var el = document.createElement('div'); el.className = 'key' + (id === 'taiko' ? (k.ka ? ' ka' : ' don') : '');
     el.innerHTML = (id === 'flute' ? '<i></i>' : '') + '<span>' + k.label + '</span>';
-    el.addEventListener('pointerdown', function(e){ e.preventDefault(); press(el, ki); try { el.setPointerCapture(e.pointerId); } catch (x){} });
-    el.addEventListener('pointerup', function(){ release(el); });
-    el.addEventListener('pointercancel', function(){ release(el); });
+    if ('ontouchstart' in window){
+      /* Touch direkt: kein Abbruch durch Lange-Drücken-Menü oder Scrollgeste */
+      el.addEventListener('touchstart', function(e){ e.preventDefault(); if (!el.classList.contains('down')) press(el, ki); }, {passive: false});
+      el.addEventListener('touchend', function(e){ e.preventDefault(); if (!e.targetTouches.length) release(el); }, {passive: false});
+      el.addEventListener('touchcancel', function(){ release(el); });
+    } else {
+      el.addEventListener('pointerdown', function(e){ e.preventDefault(); press(el, ki); try { el.setPointerCapture(e.pointerId); } catch (x){} });
+      el.addEventListener('pointerup', function(){ release(el); });
+      el.addEventListener('pointercancel', function(){ release(el); });
+    }
     pad.appendChild(el);
   });
   sPick.hidden = true; sPlay.hidden = false;
@@ -300,6 +307,7 @@ function release(el){ if (cur === 'flute' && held === el){ held = null; fluteOff
     } catch (e){ log('B: FEHLER ' + e.name + ': ' + e.message); }
   });
 })();
+document.addEventListener('contextmenu', function(e){ if (e.target.closest && e.target.closest('.key')) e.preventDefault(); });
 document.addEventListener('visibilitychange', function(){ if (document.hidden) fluteOff(); });
 })();
 </script>
