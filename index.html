@@ -136,7 +136,17 @@ var INST = {
 };
 
 /* ---------- Ton: fertig berechnete WAV-Dateien ueber <audio>, laeuft auch in App-Browsern und beim iPhone-Lautlos-Schalter ---------- */
-var SR = 22050, POOL = {}, AC = null;
+var SR = 22050, POOL = {}, AC = null, MASTER = null;
+try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e){}
+function ac(){
+  try {
+    if (!AC){ var C = window.AudioContext || window.webkitAudioContext; if (!C) return null; AC = new C({latencyHint: 'interactive'}); MASTER = AC.createGain(); MASTER.gain.value = .9; MASTER.connect(AC.destination); }
+    if (AC.state !== 'running') AC.resume();
+    var b = AC.createBuffer(1, 1, 22050), s = AC.createBufferSource(); s.buffer = b; s.connect(AC.destination); s.start(0);
+  } catch (e){}
+  return AC;
+}
+['touchend', 'pointerup', 'click'].forEach(function(t){ document.addEventListener(t, ac, true); });
 function mf(m){ return 440 * Math.pow(2, (m - 69) / 12); }
 function rnd(){ return Math.random() * 2 - 1; }
 function ks(freq, dur, damp, bright, lp){
@@ -185,14 +195,21 @@ function wav(d){
 function prepare(id){
   INST[id].keys.forEach(function(k, i){ try {
     var key = id + i; if (POOL[key]) return prime(POOL[key]);
-    var url = wav(render(id, k)), els = [];
+    var data = render(id, k), url = wav(data), els = [], buf = null;
+    try { if (ac()){ buf = AC.createBuffer(1, data.length, SR); buf.getChannelData(0).set(data); } } catch (e){ buf = null; }
     for (var j = 0; j < 3; j++){ var a = new Audio(); a.preload = 'auto'; a.setAttribute('playsinline', ''); a.src = url; els.push(a); }
-    POOL[key] = {els: els, i: 0}; prime(POOL[key]);
+    POOL[key] = {els: els, i: 0, buf: buf}; prime(POOL[key]);
   } catch (e){ showErr('Ton vorbereiten: ' + e.name + ': ' + e.message); } });
 }
 function prime(p){ p.els.forEach(function(a){ a.muted = true; var r = a.play(); if (r && r.then) r.then(function(){ a.pause(); a.currentTime = 0; a.muted = false; }).catch(function(){ a.muted = false; }); else { a.pause(); a.muted = false; } }); }
 function play(id, i){
   var p = POOL[id + i]; if (!p) return null;
+  /* schnell: Web Audio, wenn es laeuft */
+  if (p.buf && AC && AC.state === 'running'){
+    var src = AC.createBufferSource(), g = AC.createGain(); src.buffer = p.buf; src.connect(g); g.connect(MASTER); src.start(0);
+    return {pause: function(){ var t = AC.currentTime; g.gain.setValueAtTime(g.gain.value, t); g.gain.linearRampToValueAtTime(0, t + .08); try { src.stop(t + .1); } catch (e){} }};
+  }
+  if (AC && AC.state !== 'running') ac();
   var a = p.els[p.i++ % p.els.length]; a.muted = false;
   try { a.pause(); } catch (e){}
   try { a.currentTime = 0; } catch (e){}
